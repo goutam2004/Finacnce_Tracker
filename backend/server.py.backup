@@ -1,0 +1,389 @@
+from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File, Depends, Header
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from dotenv import load_dotenv
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+import os
+import logging
+from pathlib import Path
+from pydantic import BaseModel, Field, ConfigDict, EmailStr
+from typing import List, Optional, Dict, Any
+import uuid
+from datetime import datetime, timezone, timedelta
+import base64
+from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
+import jwt
+from passlib.context import CryptContext
+
+ROOT_DIR = Path(__file__).parent
+load_dotenv(ROOT_DIR / '.env')
+
+mongo_url = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
+client = AsyncIOMotorClient(mongo_url)
+db = client[os.environ.get('DB_NAME', 'test_database')]
+
+SECRET_KEY = os.environ.get('JWT_SECRET_KEY', 'your-secret-key-change-in-production')
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+security = HTTPBearer()
+
+app = FastAPI()
+api_router = APIRouter(prefix="/api")
+
+# Models
+class UserRegister(BaseModel):
+    email: EmailStr
+    password: str
+    name: str
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class User(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    email: str
+    name: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+    user: User
+
+class ExpenseCreate(BaseModel):
+    description: str
+    amount: float
+    category: Optional[str] = None
+
+class Expense(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    description: str
+    amount: float
+    category: str
+    date: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class BudgetCreate(BaseModel):
+    category: str
+    limit: float
+
+class Budget(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    category: str
+    limit: float
+    spent: float = 0.0
+
+class InvestmentCreate(BaseModel):
+    name: str
+    type: str
+    amount: float
+    current_value: float
+
+class Investment(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    name: str
+    type: str
+    amount: float
+    current_value: float
+    date: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class BillScanResponse(BaseModel):
+    description: str
+    amount: float
+    category: str
+    vendor: Optional[str] = None
+    date: Optional[str] = None
+
+# Auth helper functions
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return pwd_context.verify(plain_password, hashed_password)
+
+def get_password_hash(password: str) -> str:
+    return pwd_context.hash(password)
+
+def create_access_token(data: dict) -> str:
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> User:
+    try:
+        token = credentials.credentials
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise HTTPException(status_code=401, detail="Invalid authentication credentials")
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token has expired")
+    except jwt.JWTError:
+        raise HTTPException(status_code=401, detail="Could not validate credentials")
+    
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "password": 0})
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    
+    if isinstance(user.get('created_at'), str):
+        user['created_at'] = datetime.fromisoformat(user['created_at'])
+    
+    return User(**user)
+
+# Auth endpoints
+@api_router.post("/auth/register", response_model=Token)
+async def register(user_data: UserRegister):
+    existing_user = await db.users.find_one({"email": user_data.email}, {"_id": 0})
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    
+    user = User(
+        email=user_data.email,
+        name=user_data.name
+    )
+    
+    user_dict = user.model_dump()
+    user_dict['password'] = get_password_hash(user_data.password)
+    user_dict['created_at'] = user_dict['created_at'].isoformat()
+    
+    await db.users.insert_one(user_dict)
+    
+    access_token = create_access_token(data={"sub": user.id})
+    return Token(access_token=access_token, token_type="bearer", user=user)
+
+@api_router.post("/auth/login", response_model=Token)
+async def login(user_data: UserLogin):
+    user = await db.users.find_one({"email": user_data.email}, {"_id": 0})
+    if not user or not verify_password(user_data.password, user['password']):
+        raise HTTPException(status_code=401, detail="Incorrect email or password")
+    
+    if isinstance(user.get('created_at'), str):
+        user['created_at'] = datetime.fromisoformat(user['created_at'])
+    
+    user_obj = User(**{k: v for k, v in user.items() if k != 'password'})
+    access_token = create_access_token(data={"sub": user_obj.id})
+    return Token(access_token=access_token, token_type="bearer", user=user_obj)
+
+@api_router.get("/auth/me", response_model=User)
+async def get_me(current_user: User = Depends(get_current_user)):
+    return current_user
+
+# Helper function to categorize expense using Gemini
+async def categorize_expense(description: str) -> str:
+    try:
+        api_key = os.environ.get('EMERGENT_LLM_KEY', '')
+        chat = LlmChat(
+            api_key=api_key,
+            session_id=f"categorize-{uuid.uuid4()}",
+            system_message="You are an expense categorization assistant. Given an expense description, return ONLY the category name from these options: Food, Transport, Shopping, Bills, Entertainment, Health, Education, Investment, Other. Return only the category name, nothing else."
+        ).with_model("gemini", "gemini-3-flash-preview")
+        
+        message = UserMessage(text=description)
+        response = await chat.send_message(message)
+        category = response.strip()
+        
+        valid_categories = ["Food", "Transport", "Shopping", "Bills", "Entertainment", "Health", "Education", "Investment", "Other"]
+        if category not in valid_categories:
+            category = "Other"
+        
+        return category
+    except Exception as e:
+        logging.error(f"Error categorizing expense: {e}")
+        return "Other"
+
+# Helper function to scan bill using Gemini Vision
+async def scan_bill(image_base64: str) -> Dict[str, Any]:
+    try:
+        api_key = os.environ.get('EMERGENT_LLM_KEY', '')
+        chat = LlmChat(
+            api_key=api_key,
+            session_id=f"scan-{uuid.uuid4()}",
+            system_message="You are a bill/receipt scanning assistant. Extract the following information from the bill image: vendor name, total amount, date, and items. Return in JSON format: {\"vendor\": \"name\", \"amount\": 0.0, \"date\": \"YYYY-MM-DD\", \"items\": \"description\"}. If you can't find something, use null."
+        ).with_model("gemini", "gemini-3-flash-preview")
+        
+        image_content = ImageContent(image_base64=image_base64)
+        message = UserMessage(
+            text="Extract vendor, total amount, date, and items from this bill/receipt.",
+            file_contents=[image_content]
+        )
+        response = await chat.send_message(message)
+        
+        import json
+        response_text = response.strip()
+        if response_text.startswith('```json'):
+            response_text = response_text[7:]
+        if response_text.endswith('```'):
+            response_text = response_text[:-3]
+        
+        data = json.loads(response_text.strip())
+        
+        description = data.get('items', data.get('vendor', 'Scanned expense'))
+        category = await categorize_expense(description)
+        
+        return {
+            'description': description,
+            'amount': float(data.get('amount', 0)),
+            'category': category,
+            'vendor': data.get('vendor'),
+            'date': data.get('date')
+        }
+    except Exception as e:
+        logging.error(f"Error scanning bill: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to scan bill: {str(e)}")
+
+# Expense endpoints
+@api_router.post("/expenses", response_model=Expense)
+async def create_expense(expense: ExpenseCreate, current_user: User = Depends(get_current_user)):
+    category = expense.category
+    if not category:
+        category = await categorize_expense(expense.description)
+    
+    expense_obj = Expense(
+        user_id=current_user.id,
+        description=expense.description,
+        amount=expense.amount,
+        category=category
+    )
+    
+    doc = expense_obj.model_dump()
+    doc['date'] = doc['date'].isoformat()
+    await db.expenses.insert_one(doc)
+    
+    budgets = await db.budgets.find({"user_id": current_user.id, "category": category}, {"_id": 0}).to_list(10)
+    if budgets:
+        budget = budgets[0]
+        await db.budgets.update_one(
+            {"id": budget['id']},
+            {"$inc": {"spent": expense.amount}}
+        )
+    
+    return expense_obj
+
+@api_router.post("/expenses/scan", response_model=BillScanResponse)
+async def scan_expense(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    contents = await file.read()
+    image_base64 = base64.b64encode(contents).decode('utf-8')
+    
+    result = await scan_bill(image_base64)
+    return BillScanResponse(**result)
+
+@api_router.get("/expenses", response_model=List[Expense])
+async def get_expenses(current_user: User = Depends(get_current_user), category: Optional[str] = None):
+    query = {"user_id": current_user.id}
+    if category:
+        query['category'] = category
+    
+    expenses = await db.expenses.find(query, {"_id": 0}).sort("date", -1).to_list(1000)
+    for exp in expenses:
+        if isinstance(exp['date'], str):
+            exp['date'] = datetime.fromisoformat(exp['date'])
+    return expenses
+
+@api_router.delete("/expenses/{expense_id}")
+async def delete_expense(expense_id: str, current_user: User = Depends(get_current_user)):
+    result = await db.expenses.delete_one({"id": expense_id, "user_id": current_user.id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    return {"message": "Expense deleted"}
+
+# Budget endpoints
+@api_router.post("/budgets", response_model=Budget)
+async def create_budget(budget: BudgetCreate, current_user: User = Depends(get_current_user)):
+    expenses = await db.expenses.find({"user_id": current_user.id, "category": budget.category}, {"_id": 0}).to_list(1000)
+    total_spent = sum(exp['amount'] for exp in expenses)
+    
+    budget_obj = Budget(
+        user_id=current_user.id,
+        category=budget.category,
+        limit=budget.limit,
+        spent=total_spent
+    )
+    
+    doc = budget_obj.model_dump()
+    await db.budgets.insert_one(doc)
+    return budget_obj
+
+@api_router.get("/budgets", response_model=List[Budget])
+async def get_budgets(current_user: User = Depends(get_current_user)):
+    budgets = await db.budgets.find({"user_id": current_user.id}, {"_id": 0}).to_list(100)
+    return budgets
+
+# Investment endpoints
+@api_router.post("/investments", response_model=Investment)
+async def create_investment(investment: InvestmentCreate, current_user: User = Depends(get_current_user)):
+    investment_obj = Investment(user_id=current_user.id, **investment.model_dump())
+    doc = investment_obj.model_dump()
+    doc['date'] = doc['date'].isoformat()
+    await db.investments.insert_one(doc)
+    return investment_obj
+
+@api_router.get("/investments", response_model=List[Investment])
+async def get_investments(current_user: User = Depends(get_current_user)):
+    investments = await db.investments.find({"user_id": current_user.id}, {"_id": 0}).to_list(1000)
+    for inv in investments:
+        if isinstance(inv['date'], str):
+            inv['date'] = datetime.fromisoformat(inv['date'])
+    return investments
+
+@api_router.delete("/investments/{investment_id}")
+async def delete_investment(investment_id: str, current_user: User = Depends(get_current_user)):
+    result = await db.investments.delete_one({"id": investment_id, "user_id": current_user.id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Investment not found")
+    return {"message": "Investment deleted"}
+
+# Analytics endpoint
+@api_router.get("/analytics")
+async def get_analytics(current_user: User = Depends(get_current_user)):
+    expenses = await db.expenses.find({"user_id": current_user.id}, {"_id": 0}).to_list(1000)
+    investments = await db.investments.find({"user_id": current_user.id}, {"_id": 0}).to_list(1000)
+    budgets = await db.budgets.find({"user_id": current_user.id}, {"_id": 0}).to_list(100)
+    
+    category_totals = {}
+    for exp in expenses:
+        cat = exp['category']
+        category_totals[cat] = category_totals.get(cat, 0) + exp['amount']
+    
+    total_expenses = sum(exp['amount'] for exp in expenses)
+    total_investment = sum(inv['amount'] for inv in investments)
+    total_portfolio_value = sum(inv['current_value'] for inv in investments)
+    
+    category_data = [{"category": k, "amount": v} for k, v in category_totals.items()]
+    
+    return {
+        "total_expenses": total_expenses,
+        "total_investment": total_investment,
+        "portfolio_value": total_portfolio_value,
+        "portfolio_gain": total_portfolio_value - total_investment,
+        "category_breakdown": category_data,
+        "budgets": budgets,
+        "recent_expenses": sorted(expenses, key=lambda x: x.get('date', ''), reverse=True)[:10]
+    }
+
+app.include_router(api_router)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+@app.on_event("shutdown")
+async def shutdown_db_client():
+    client.close()

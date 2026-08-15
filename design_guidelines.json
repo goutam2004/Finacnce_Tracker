@@ -1,0 +1,100 @@
+{
+  "theme": "light",
+  "archetype": "1 (Organic & Earthy)",
+  "design_philosophy": "Calm, trustworthy, and organic. Financial dashboards often induce stress with sharp reds and intense greens. This design uses earthy terracotta for expenses and deep moss green for growth, set against a warm stone-grey and off-white canvas. Generous whitespace and a tight 'Control Room Grid' organize complex data without cognitive overload.",
+  "colors": {
+    "background": "#F7F8F6",
+    "surface": "#FFFFFF",
+    "border": "#E8EAE6",
+    "text_primary": "#1A1D1A",
+    "text_secondary": "#5C665D",
+    "primary": "#2B5A41",
+    "primary_hover": "#224A35",
+    "secondary": "#E8ECE9",
+    "accent_expense": "#C86A58",
+    "accent_income": "#4D7C5D",
+    "accent_warning": "#D4A373",
+    "chart_palettes": [
+      "#2B5A41",
+      "#4D7C5D",
+      "#88A090",
+      "#C86A58",
+      "#D4A373",
+      "#E2C8A7"
+    ]
+  },
+  "typography": {
+    "heading_font": "Work Sans",
+    "body_font": "IBM Plex Sans",
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl tracking-tight font-light text-[#1A1D1A]",
+      "h2": "text-2xl sm:text-3xl tracking-tight font-medium text-[#1A1D1A]",
+      "h3": "text-xl sm:text-2xl tracking-tight font-medium text-[#1A1D1A]",
+      "h4": "text-lg sm:text-xl font-medium text-[#1A1D1A]",
+      "body": "text-base leading-relaxed text-[#5C665D]",
+      "small_label": "text-xs tracking-[0.2em] uppercase font-semibold text-[#5C665D]"
+    }
+  },
+  "spacing_and_layout": {
+    "strategy": "Control Room Grid",
+    "base_padding": "p-6 sm:p-8",
+    "grid_structure": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6",
+    "widget_spans": {
+      "summary_metric": "col-span-1",
+      "main_chart": "col-span-1 md:col-span-2 lg:col-span-3 row-span-2",
+      "side_list": "col-span-1 row-span-2",
+      "full_width_table": "col-span-1 md:col-span-3 lg:col-span-4"
+    },
+    "border_radius": "rounded-2xl"
+  },
+  "surface_strategies": {
+    "cards": "Flat background (bg-white), 1px subtle border (border-[#E8EAE6]), no default shadow. On hover: slight lift (-translate-y-1) and soft shadow (shadow-sm).",
+    "header": "Crystal Glassmorphism: bg-white/70 backdrop-blur-xl border-b border-white/40 shadow-sm.",
+    "buttons": "Tactile Neumorphism: primary buttons use solid bg with a subtle inner highlight. Secondary buttons use transparent bg with 1px border and hover to subtle grey fill."
+  },
+  "animation_and_motion": {
+    "hover_states": "transition-all duration-200 ease-in-out",
+    "page_transitions": "Fade and slide up (framer-motion: initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }})",
+    "charts": "Smooth drawing animations for line charts (Recharts initial animation true)."
+  },
+  "icons": {
+    "library": "@phosphor-icons/react",
+    "weight": "regular",
+    "installation": "yarn add @phosphor-icons/react"
+  },
+  "images": [
+    {
+      "url": "https://images.unsplash.com/photo-1654263736203-a289f57c0d82?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTJ8MHwxfHNlYXJjaHwyfHxyZWNlaXB0JTIwc2Nhbm5pbmd8ZW58MHx8fHwxNzc0OTU4ODAyfDA&ixlib=rb-4.1.0&q=85",
+      "category": "feature_illustration",
+      "description": "Person holding a cell phone and a receipt, useful for the 'Scan Bill' feature empty state or onboarding card."
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1765648636080-eea4cb482355?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwxfHxwcm9mZXNzaW9uYWwlMjB1c2VyJTIwcG9ydHJhaXQlMjBzbWlsaW5nfGVufDB8fHx8MTc3NDk1ODgwNHww&ixlib=rb-4.1.0&q=85",
+      "category": "user_avatar",
+      "description": "Professional user portrait smiling, use for the top right user profile avatar."
+    },
+    {
+      "url": "https://images.pexels.com/photos/26419303/pexels-photo-26419303.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "category": "auth_background",
+      "description": "Vibrant orange gradient background pattern for the login/signup screen split layout."
+    }
+  ],
+  "components": {
+    "charts": "Use Recharts. Line charts for portfolio growth, Pie charts for expense categorization, Bar charts for budget vs actual.",
+    "tables": "Use Shadcn Table for recent transactions. Keep it clean without vertical borders.",
+    "forms": "Use Shadcn Form and Input. Add a prominent 'Dropzone' or 'File Upload' button specifically for the OCR Scan Bill feature.",
+    "tabs": "Use Shadcn Tabs for switching between 'Expenses', 'Portfolio', 'Budgets'."
+  },
+  "instructions_to_main_agent": [
+    "Build a comprehensive dashboard layout using the 'Control Room Grid' strategy.",
+    "Ensure ALL currencies are displayed in Indian Rupees (₹). Format numbers using INR locale conventions (e.g., ₹1,50,000).",
+    "Implement a 'Scan Bill' feature UI. It should be a distinct section or modal that allows file upload, showing a scanning animation, and then auto-filling an expense form.",
+    "Include a categorized expense chart (Food, Transport, Utilities, etc.) where auto-categorization logic is visually represented.",
+    "Implement an Investment Portfolio section with mock data for Stocks, Mutual Funds, Crypto, and FDs.",
+    "Include 'Export Reports' UI elements (PDF/Excel buttons) in the analytics section.",
+    "Use @phosphor-icons/react for all icons. Ensure clear visual hierarchy using the defined typography scale.",
+    "All interactive elements MUST have a `data-testid` attribute in kebab-case based on role (e.g., `data-testid=\"add-expense-button\"`).",
+    "Do not use generic placeholder images. Use the provided image URLs.",
+    "Customize Shadcn components to match the earthy, flat, 1px border aesthetic rather than the default Vercel look."
+  ]
+}

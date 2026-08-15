@@ -1,0 +1,29 @@
+.App {
+  min-height: 100vh;
+  background: #F7F8F6;
+}
+
+.stat-card {
+  background: white;
+  border: 1px solid #E8EAE6;
+  border-radius: 1rem;
+  padding: 1.5rem;
+  transition: all 0.2s ease-in-out;
+}
+
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+}
+
+.glassmorphism {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.currency-symbol::before {
+  content: '₹';
+  margin-right: 0.25rem;
+}

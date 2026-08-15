@@ -1,0 +1,63 @@
+backend/
+│
+├── server.js                      // Express app initialization
+│
+├── config/
+│   ├── database.js
+│   ├── mail.js
+│   ├── gemini.js
+│   └── constants.js
+│
+├── models/
+│   ├── User.js
+│   ├── Expense.js
+│   ├── Budget.js
+│   ├── Wallet.js
+│   ├── WalletTransaction.js
+│   ├── Income.js
+│   ├── Transfer.js
+│   ├── Receivable.js
+│   └── Investment.js
+│
+├── middleware/
+│   └── auth.middleware.js
+│
+├── helpers/
+│   ├── id.helper.js                  // generateId()
+│   ├── ai.helper.js                  // categorizeExpense(), scanBill()
+│   ├── email.helper.js               // Email utilities
+│   ├── wallet.helper.js              // creditWallet(), debitWallet()
+│   ├── walletTransaction.helper.js   // create/update/delete WalletTransaction
+│   └── expenseWallet.helper.js       // reconcileExpenseWallet(), rollbackExpenseWallet()
+│
+├── services/
+│   ├── auth.service.js
+│   ├── expense.service.js            // ✅ Refactored
+│   ├── income.service.js
+│   ├── wallet.service.js
+│   ├── transfer.service.js
+│   ├── receivable.service.js
+│   ├── investment.service.js
+│   └── budget.service.js
+│
+├── controllers/
+│   ├── auth.controller.js
+│   ├── expense.controller.js         // ✅ Refactored
+│   ├── income.controller.js
+│   ├── wallet.controller.js
+│   ├── transfer.controller.js
+│   └── receivable.controller.js
+│
+├── routes/
+│   ├── auth.routes.js
+│   ├── expense.routes.js             // ✅ Refactored
+│   ├── income.routes.js
+│   ├── wallet.routes.js
+│   ├── transfer.routes.js
+│   └── receivable.routes.js
+│
+└── utils/
+    └── transaction.js
+
+
+    wallet ---> improve-finance-feature ---> improve-project-architecture ---> feature/income-module
